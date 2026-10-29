@@ -82,22 +82,25 @@ class TextModal(discord.ui.Modal):
         interaction: discord.Interaction,
         validate_user_callback: Callable[[int], RetVal],
         llm_router_callback: Callable[[int, str], RetVal],
-        execute_callback: Callable[[str, discord.Interaction], RetVal],
+        execute_callback: Callable[[list[str], discord.Interaction], RetVal],
         send_msg_callback: Callable[[discord.Interaction, str, discord.Embed, bool], None],
         timeout: int,
         ephemeral: bool = False,
-        debug: bool = False
+        debug: bool = False,
+        count: int = 1
     ):
         super().__init__(title=title, timeout=timeout)
-
-        self.input = discord.ui.TextInput(
-            label=label,
-            placeholder=placeholder,
-            style=discord.TextStyle.paragraph,
-            max_length=4000,
-            required=True,
-        )
-        self.add_item(self.input)  # ensure input is registered on the modal
+        self.inputs = []
+        for i in range(count):
+            field = discord.ui.TextInput(
+                label=label,
+                placeholder=placeholder,
+                style=discord.TextStyle.paragraph,
+                max_length=4000,
+                required=True
+            )
+            self.inputs.append(field)
+            self.add_item(field)
 
         self._execute_callback = execute_callback
         self._validate_user = validate_user_callback
@@ -106,7 +109,8 @@ class TextModal(discord.ui.Modal):
         self._ephemeral = ephemeral
         self._interaction = interaction
         self._submitted = False
-        self._debug = debug     
+        self._debug = debug    
+
     async def on_submit(self, interaction: discord.Interaction):
         try:
             self._submitted = True
@@ -117,22 +121,25 @@ class TextModal(discord.ui.Modal):
                     await self._send_msg_callback(interaction, content=result.message)
                     return
 
-                gherkin = self.input.value
-                if not self._debug:
-                    result = self._llm_router_callback(
-                        interaction.user.id, self.input.value)
-                    gherkin = result.data.get('gherkin', '')
+                queries = []
+                for input in self.inputs:
+                    gherkin = input.value
+                    if not self._debug:
+                        result = self._llm_router_callback(
+                            interaction.user.id, input.value)
+                        gherkin = result.data.get('gherkin', '')
 
-                    if not result.status or gherkin == '':
-                        await self._send_msg_callback(interaction, content=result.message)
-                        return
-                    
-                result = self._execute_callback(gherkin, interaction)
+                        if not result.status or gherkin == '':
+                            await self._send_msg_callback(interaction, content=result.message)
+                            return
+                        queries.append(gherkin)
+
+                result = self._execute_callback(queries, interaction)
                 if inspect.iscoroutine(result):
                     result = await result
 
                 if not result.status:
-                    logger.warning(f"Failure: {gherkin}")
+                    logger.warning(f"Failure: {queries}")
                     await self._send_msg_callback(interaction, content=f"{result.errors}")
                     return
 
@@ -145,9 +152,8 @@ class TextModal(discord.ui.Modal):
                         await self._send_msg_callback(interaction, content=content, embed=embed)
                 elif result.message :
                     await self._send_msg_callback(interaction, content=result.message)
-
             except Exception as e:
-                logger.warning(f"Exception: {self.input.value}")
+                logger.warning(f"Exception: {queries}")
                 await self._send_msg_callback(interaction, content=f"Error: {e}")
         except Exception as e:
             logger.warning(f"Failure: {e}")
@@ -530,7 +536,7 @@ Or use: Feature → Scenario → Given/When/Then",
             Typically invoked in response to a Discord slash command.
         """
         def callback(code, interaction) -> RetVal:
-            return self.__do_run(interaction=interaction, query=code, timeout=self.llm_timeout)
+            return self.__do_run(interaction=interaction, query=code[0], timeout=self.llm_timeout)
 
         modal = TextModal(title="🤖 Run query", label="Query",
                           placeholder="🤖 AI auto-fixes queries (10/day) ✨\n \
@@ -646,8 +652,8 @@ Or use: Feature → Scenario → Given/When/Then",
                           ephemeral=False)
         await interaction.response.send_modal(modal)
 
-    @app_commands.describe(window="Window size for backtesting (max 100)", stop_loss_percent="Percentage for setting stop loss")
-    async def query_bt(self, interaction: discord.Interaction, window: Range[int, 1, 100], stop_loss_percent: float):
+    @app_commands.describe(window="Window size for backtesting (max 100)", stop_loss_percent="Percentage for setting stop loss", number_of_queries="Number of queries to backtest (max 5)")
+    async def query_bt(self, interaction: discord.Interaction, window: Range[int, 1, 100], stop_loss_percent: float, number_of_queries: Range[int, 1, 5] = 1):
         """
         Handles execution of backtesting actions for a query via a Discord interaction.
         This function presents the user with a modal for query submission within Discord.
@@ -666,12 +672,13 @@ Or use: Feature → Scenario → Given/When/Then",
             This allows for dynamic risk management in trading based on market movements.
             rolling_stop_loss (bool): Whether to enable rolling stop loss. If True, the stop loss will adjust dynamically
             based on the latest price movements.
+            number_of_queries (int): The number of queries to backtest. This allows users to run multiple backtests in a single command.
         Usage:
             Typically invoked in response to a Discord slash command
             when a user wants to subscribe to query results.
         """
         async def callback(code, interaction) -> RetVal:
-            return await self.__do_backtest(message=code, interaction=interaction, queries=[code], start=window, stop=0, stop_loss_percent=stop_loss_percent, commission=0.01, timeout=self.modal_timeout)
+            return await self.__do_backtest(message=code, interaction=interaction, queries=code, start=window, stop=0, stop_loss_percent=stop_loss_percent, commission=0.01, timeout=self.modal_timeout)
             
         modal = TextModal(title="🤖 Set backtest on query", label="Query",
                           placeholder="🤖 AI auto-fixes queries (10/day) ✨\n \
@@ -682,7 +689,8 @@ Or use: Feature → Scenario → Given/When/Then",
                           llm_router_callback=self.__llm_router,
                           execute_callback=callback,
                           send_msg_callback=self.__send_followup_msg,
-                          ephemeral=False)
+                          ephemeral=False,
+                          count=number_of_queries)
         await interaction.response.send_modal(modal)
 
     def __validate_user(self, user_id: int) -> RetVal:

@@ -99,9 +99,8 @@ class Comparator:
         # This ensures "Strategy A" is the same color in both ax1 and ax2
         colors = sns.color_palette("Set2", len(strategy_names))
         # color_map = dict(zip(strategy_names, colors))
-        
+        index = 0
         for strategy in strategy_data:
-            index = strategy_data.index(strategy)
             name = strategy_names[index]
             results = pd.Series(strategy['metrics'])
             # Calculate Cumulative Returns
@@ -114,6 +113,7 @@ class Comparator:
             
             # Plot 1: Cumulative Equity Curve
             ax1.plot(cumulative_r, label=f"{name}", linewidth=2, color=colors[index])
+            index += 1
 
         # Formatting Top Plot
         ax1.set_title("Strategy Comparison: Cumulative R-Return", fontsize=14, fontweight='bold')
@@ -125,11 +125,13 @@ class Comparator:
         # Plot 2: Distribution Comparison (Violin Plot)
         # This shows the 'density' of wins vs losses
         df_list = []
+        index = 0
         for s in strategy_data:
             # 1. Get the cumulative list
-            name = strategy_names[strategy_data.index(s)]
+            name = strategy_names[index]
             temp_df = pd.DataFrame({'R': list(s['metrics']['r']), 'Strategy': name})
             df_list.append(temp_df)
+            index += 1
         
         combined_df = pd.concat(df_list)
 

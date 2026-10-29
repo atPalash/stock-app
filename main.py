@@ -15,7 +15,6 @@ from func_timeout import func_timeout, FunctionTimedOut
 from pytick.bot.discordbot import BotConfig, DiscordBot
 from pytick.llm.prompt import generate_prompt
 from pytick.query import query
-from pytick.query.trade import TradeHandler
 from pytick.scheduler.event_handler import EventHandler
 from pytick.scheduler.scheduler import Scheduler
 from pytick.utility.convo_store import ConvoStore
