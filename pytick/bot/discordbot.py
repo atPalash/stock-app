@@ -132,7 +132,7 @@ class TextModal(discord.ui.Modal):
                         if not result.status or gherkin == '':
                             await self._send_msg_callback(interaction, content=result.message)
                             return
-                        queries.append(gherkin)
+                    queries.append(gherkin)
 
                 result = self._execute_callback(queries, interaction)
                 if inspect.iscoroutine(result):
@@ -471,7 +471,8 @@ CRITICAL INSTRUCTIONS:
 
         Only users in config.admin_ids can use this command
         """
-        async def callback(message, interaction) -> RetVal:
+        async def callback(code, interaction) -> RetVal:
+            message = code[0] if code else ""
             return await self.__do_debug(interaction=interaction, message=message, timeout=10*60*60)
 
         modal = TextModal(title="🤖 Debug", label="Debug",
@@ -576,9 +577,10 @@ Or use: Feature → Scenario → Given/When/Then",
             when a user wants to subscribe to query results.
         """
         def callback(code, interaction) -> RetVal:
+            query = code[0]
             try:
                 self.convo_store.subscribe_query(
-                    query=code, user_id=interaction.user.id, data={
+                    query=query, user_id=interaction.user.id, data={
                         'interval': interval.value,
                         'results': []})
                 return RetVal(status=True, message='Subscribed')
@@ -632,13 +634,14 @@ Or use: Feature → Scenario → Given/When/Then",
             when a user wants to subscribe to query results.
         """
         def callback(code, interaction) -> RetVal:
+            query = code[0]
             try:
                 status = self.convo_store.unsubscribe_query(
-                    query=code, user_id=interaction.user.id)
+                    query=query, user_id=interaction.user.id)
                 if status:
-                    return RetVal(status=True, message=f'Un-subscribed:\n{code} ')
+                    return RetVal(status=True, message=f'Un-subscribed:\n{query} ')
                 else:
-                    return RetVal(status=True, message=f'Failed unsubscribe:\n{code}')
+                    return RetVal(status=True, message=f'Failed unsubscribe:\n{query}')
             except Exception as e:
                 return RetVal(status=False, errors=[str(e)], message='error in unsubscribe')
         modal = TextModal(title="🤖 Un-subscribe from a query", label="Query",
@@ -678,7 +681,8 @@ Or use: Feature → Scenario → Given/When/Then",
             when a user wants to subscribe to query results.
         """
         async def callback(code, interaction) -> RetVal:
-            return await self.__do_backtest(message=code, interaction=interaction, queries=code, start=window, stop=0, stop_loss_percent=stop_loss_percent, commission=0.01, timeout=self.modal_timeout)
+            message = "\n".join(code)
+            return await self.__do_backtest(message=message, interaction=interaction, queries=code, start=window, stop=0, stop_loss_percent=stop_loss_percent, commission=0.01, timeout=self.modal_timeout)
             
         modal = TextModal(title="🤖 Set backtest on query", label="Query",
                           placeholder="🤖 AI auto-fixes queries (10/day) ✨\n \
