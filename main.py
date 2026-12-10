@@ -4,7 +4,7 @@ import pandas
 import asyncio
 import redis
 import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 import os
 import logging
 from fastapi import Request
@@ -23,6 +23,9 @@ import pytick.dataframe.dataframe as dataframe
 import pytick.dataframe.notification as notification
 from pytick.query.comparator import run as comparator_run
 
+# No auth here: Caddy (Caddyfile) is the only public entrypoint and
+# authenticates X-API-Key per route. App containers publish no host
+# ports; never expose them directly without re-adding auth.
 app = FastAPI()
 
 logger = get_logger(__file__, logging.DEBUG)
@@ -152,7 +155,7 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(
         description="Run FastAPI app with custom port")
-    parser.add_argument('--port', type=int, default=int(os.getenv("APP_PORT", 8000)),
+    parser.add_argument('--port', type=int, default=8000,
                         help='Port to run the server on')
     args = parser.parse_args()
 
@@ -199,7 +202,7 @@ if __name__ == "__main__":
 
     # Run the FastAPI app using uvicorn. When uvicorn exits, we'll stop the scheduler.
     try:
-        uvicorn.run(app, host="localhost", port=args.port, access_log=False)
+        uvicorn.run(app, host="0.0.0.0", port=args.port, access_log=False)
     finally:
         # ensure scheduler stops on shutdown
         try:

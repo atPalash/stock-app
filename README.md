@@ -104,14 +104,28 @@ Podman runs rootless containers by default. The configuration features `userns_m
 podman compose up -d --build
 ```
 
-* **Development Target (`stockappdev`)**: Starts on port `9000` and mounts the local folder into `/home/palash/stock-app` for live edits.
-* **Release Target (`stockapprel`)**: Starts on port `8000` with the production setup.
+* **Development Target (`stockappdev`)**: Runs a shell and mounts the local folder into `/home/palash/stock-app` for live edits; `/dev/*` routes to it and returns `502` until an app is started inside it.
+* **India/US Targets (`stockappind`/`stockappus`)**: Run the production setup, each listening on container port `8000`.
+
+#### Routing & Authentication (Caddy)
+
+[Caddyfile](Caddyfile) is the single public entrypoint. It publishes only `127.0.0.1:8080`, requires a per-route `X-API-Key`, strips the route prefix, and drops the key before proxying. The apps themselves do no auth and publish no host ports, so never expose them directly.
+
+| Route | Upstream | Required header |
+| :--- | :--- | :--- |
+| `/ind/*` | `stockappind:8000` | `X-API-Key: $IND_API_KEY` |
+| `/us/*` | `stockappus:8000` | `X-API-Key: $US_API_KEY` |
+| `/dev/*` | `stockappdev:8000` | `X-API-Key: $DEV_API_KEY` |
+
+Generate keys with `openssl rand -hex 32` (one per route) and set `IND_API_KEY`/`US_API_KEY`/`DEV_API_KEY` in `.env` — compose fails closed if any is unset. To keep one shared key, set all three to the old `APP_API_KEY` value. Missing/wrong key → `401`; unknown path → `404`. Example (via Tailscale Funnel): `tailscale funnel --bg 8080`, then `curl -H "X-API-Key: $IND_API_KEY" https://<host>/ind/health`.
+
+Redis publishes no host port and is reachable only container-to-container at `redis://redis:6379/0` (injected by compose; local non-container runs use `redis://localhost:6379/0` from `.env`).
 
 ---
 
 ## ⚙️ Configuration
 
-1. **[.env](file:///home/palash/dev/stock-app/.env)**: Houses secrets like `DISCORD_BOT_TOKEN`, `OPENAI_API_KEY`, `REDIS_URL`, and `APP_PORT`.
+1. **[.env](file:///home/palash/dev/stock-app/.env)**: Houses secrets like `DISCORD_BOT_TOKEN`, `OPENAI_API_KEY`, `REDIS_URL`, `APP_PORT`, and the per-route Caddy keys `IND_API_KEY`/`US_API_KEY`/`DEV_API_KEY`.
 2. **[config.yaml](file:///home/palash/dev/stock-app/config.yaml)**: Contains global parameters:
    * `tz`: Active timezone (default: `Asia/Kolkata`).
    * `admin_ids`: List of Discord user IDs authorized to run administrative debug options.

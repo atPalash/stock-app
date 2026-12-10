@@ -1,0 +1,81 @@
+# Single public entrypoint. Authentication lives here, not in the apps:
+# each route requires its own X-API-Key (env-templated, compose fails
+# closed when a key is unset), the prefix is stripped, and the key is
+# dropped before proxying so it never reaches the app. App containers
+# publish no host ports and are reachable only through this proxy
+# (and directly container-to-container, e.g. the in-container bot).
+#
+#   /ind/* -> stockappind:8000   (IND_API_KEY)
+#   /us/*  -> stockappus:8000    (US_API_KEY)
+#   /dev/* -> stockappdev:8000   (DEV_API_KEY; dev container runs a
+#                                 shell by default, so this 502s until
+#                                 an app is started in it)
+#
+# Plain HTTP on :8080: terminate TLS elsewhere (e.g. Tailscale Funnel
+# forwarding to 127.0.0.1:8080) or change the site address to a domain
+# for automatic HTTPS.
+
+:8080 {
+	# --- India ---
+	@ind_auth {
+		path /ind /ind/*
+		header X-API-Key {$IND_API_KEY}
+	}
+	handle @ind_auth {
+		uri strip_prefix /ind
+		reverse_proxy stockappind:8000 {
+			header_up -X-API-Key
+		}
+	}
+	@ind_path {
+		path /ind /ind/*
+	}
+	handle @ind_path {
+		respond "unauthorized" 401
+	}
+
+	# --- US ---
+	@us_auth {
+		path /us /us/*
+		header X-API-Key {$US_API_KEY}
+	}
+	handle @us_auth {
+		uri strip_prefix /us
+		reverse_proxy stockappus:8000 {
+			header_up -X-API-Key
+		}
+	}
+	@us_path {
+		path /us /us/*
+	}
+	handle @us_path {
+		respond "unauthorized" 401
+	}
+
+	# --- Dev ---
+	@dev_auth {
+		path /dev /dev/*
+		header X-API-Key {$DEV_API_KEY}
+	}
+	handle @dev_auth {
+		uri strip_prefix /dev
+		reverse_proxy stockappdev:8000 {
+			header_up -X-API-Key
+		}
+	}
+	@dev_path {
+		path /dev /dev/*
+	}
+	handle @dev_path {
+		respond "unauthorized" 401
+	}
+
+	# Proxy's own health check (no auth, does not reach any app).
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle {
+		respond "not found" 404
+	}
+}

@@ -122,6 +122,8 @@ class RetVal(BaseModel):
     data: dict = {}
 
 async def request_server(port, endpoint: str, data: dict, timeout=1*60*60, method='POST'):
+    # Direct container-localhost call to the app; auth is enforced by
+    # Caddy at the public entrypoint, so no API key is sent here.
     async with httpx.AsyncClient() as client:
         try:
             # If this task is cancelled (e.g. by the UI), 
