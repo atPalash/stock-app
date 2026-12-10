@@ -19,9 +19,18 @@ x-common-env: &common-env
   USERNAME: ${USERNAME:?USERNAME must be set}
   USERID: ${USERID:?USERID must be set}
   GROUPID: ${GROUPID:?GROUPID must be set}
+  REDIS_URL: redis://redis:6379/0
   SSH_AUTH_SOCK: /home/${USERNAME:?USERNAME must be set}/.ssh-agent/agent.sock
   VENV_PATH: /home/${USERNAME:?USERNAME must be set}/.venv
 
+# Bridge networking: Caddy is the single public entrypoint (see
+# Caddyfile). It authenticates X-API-Key per route and proxies
+# /ind/*, /us/* and /dev/* to the matching app container on port 8000.
+# Apps and Redis publish no host ports and are reachable only
+# container-to-container (stockappind:8000, stockappus:8000,
+# stockappdev:8000, redis:6379). Publication to the public internet is
+# via `tailscale funnel --bg 8080` on the compose host (see README.md),
+# which forwards to Caddy's host-loopback port.
 # =====================================================
 # Common Application Configuration
 # =====================================================
@@ -37,7 +46,6 @@ x-common-config: &common-config
   tty: true
   stdin_open: true
 
-  network_mode: host
   userns_mode: keep-id
 
   depends_on:
@@ -51,7 +59,7 @@ x-common-config: &common-config
   healthcheck:
     test:
       - CMD-SHELL
-      - "curl -fsS http://localhost:$${APP_PORT}/health > /dev/null 2>&1 || exit 1"
+      - 'curl -fsS http://localhost:8000/health > /dev/null 2>&1 || exit 1'
     interval: 15s
     timeout: 5s
     retries: 5
@@ -68,8 +76,6 @@ services:
     image: redis:7-alpine
     container_name: redis
     restart: unless-stopped
-
-    network_mode: host
 
     volumes:
       - ./redis:/data
@@ -100,7 +106,6 @@ services:
     environment:
       <<: *common-env
       TZ: Asia/Kolkata
-      APP_PORT: "8000"
 
   # ---------------------------------------------------
   # US Application
@@ -121,7 +126,6 @@ services:
     environment:
       <<: *common-env
       TZ: America/New_York
-      APP_PORT: "8001"
 
   # ---------------------------------------------------
   # DEV Application
@@ -142,4 +146,41 @@ services:
     environment:
       <<: *common-env
       TZ: America/New_York
-      APP_PORT: "7999"
+
+  # ---------------------------------------------------
+  # Caddy reverse proxy (auth + /ind, /us, /dev routing)
+  # Sole published port; apps publish none (see Caddyfile).
+  # ---------------------------------------------------
+  caddy:
+    image: caddy:2-alpine
+    container_name: caddy
+    restart: unless-stopped
+
+    depends_on:
+      - stockappind
+      - stockappus
+      - stockappdev
+
+    environment:
+      IND_API_KEY: ${IND_API_KEY:?IND_API_KEY must be set}
+      US_API_KEY: ${US_API_KEY:?US_API_KEY must be set}
+      DEV_API_KEY: ${DEV_API_KEY:?DEV_API_KEY must be set}
+
+    ports:
+      - "127.0.0.1:8080:8080"
+
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  caddy_data:
+  caddy_config:
